@@ -15,25 +15,31 @@ export default function EditInventoryModal({
   onClose,
   onSave,
 }: Props) {
-  // Cambiamos el estado a string para poder manejar el input vacío sin el '0' inicial
   const [amount, setAmount] = useState<string>("");
   const [action, setAction] = useState<"add" | "subtract">("subtract");
 
   useEffect(() => {
     if (open) {
-      setAmount(""); // Se abre vacío en lugar de mostrar 0
+      setAmount(""); // Limpia el input eliminando el 0 inicial
       setAction("subtract");
     }
   }, [open]);
 
   if (!open) return null;
 
-  // Helper para manejar las sumas/restas de los botones evitando imprecisiones de decimales
+  // Controla los botones + y - usando operaciones con enteros estrictos
   const handleStep = (step: number) => {
-    const currentNum = parseFloat(amount) || 0;
+    const currentNum = parseInt(amount, 10) || 0;
     const newNum = Math.max(0, currentNum + step);
-    // Usamos toFixed(2) y parseFloat para eliminar decimales fantasma (ej: 0.5000000004 -> 0.5)
-    setAmount(parseFloat(newNum.toFixed(2)).toString());
+    setAmount(newNum.toString());
+  };
+
+  // Impide la escritura manual de puntos, comas o cualquier carácter no entero
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    if (/^\d*$/.test(val)) {
+      setAmount(val);
+    }
   };
 
   return (
@@ -42,20 +48,20 @@ export default function EditInventoryModal({
         <h2>{name}</h2>
 
         <p className="current-label">Inventario actual</p>
-
         <div className="current-number">{inventory}</div>
 
-        <label>Cantidad EN YARDAS</label>
+        <label>Cantidad EN YARDAS (Solo enteros)</label>
 
         <div className="quantity-box">
           <button onClick={() => handleStep(-1)}>−</button>
 
           <input
-            type="number"
-            step="any" // Permite decimales en el input nativo sin que salte alerta
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
             value={amount}
-            placeholder="0" // Muestra un 0 gris claro cuando está vacío
-            onChange={(e) => setAmount(e.target.value)}
+            placeholder="0"
+            onChange={handleInputChange}
           />
 
           <button onClick={() => handleStep(1)}>+</button>
@@ -85,8 +91,8 @@ export default function EditInventoryModal({
           <button
             className="save"
             onClick={() => {
-              const finalAmount = parseFloat(amount) || 0;
-              // Si el usuario no escribió nada o es 0, no hace falta procesar el guardado
+              const finalAmount = parseInt(amount, 10) || 0;
+              
               if (finalAmount > 0) {
                 onSave(finalAmount, action);
               }

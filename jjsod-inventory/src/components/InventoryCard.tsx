@@ -15,6 +15,7 @@ export default function InventoryCard({ id, name }: Props) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
+    // Usamos "Inventory" con mayúscula como requiere tu base de datos
     const ref = doc(db, "Inventory", id);
 
     const unsubscribe = onSnapshot(ref, (snapshot) => {
@@ -22,11 +23,9 @@ export default function InventoryCard({ id, name }: Props) {
 
       const data = snapshot.data();
 
-console.log("Documento:", id, data);
-
-setPallets(data.pallets ?? 0);
-setYards(data.yards ?? 0);
-setCapacity(data.capacity ?? 50);
+      setPallets(data.pallets ?? 0);
+      setYards(data.yards ?? 0);
+      setCapacity(data.capacity ?? 50);
     });
 
     return () => unsubscribe();
@@ -44,7 +43,9 @@ setCapacity(data.capacity ?? 50);
     if (total < 0) total = 0;
 
     const newPallets = Math.floor(total / capacity);
-    const newYards = total % capacity;
+    
+    // Protegemos el residuo de cualquier imprecisión matemática de JavaScript
+    const newYards = Number((total % capacity).toFixed(2));
 
     try {
       await updateDoc(doc(db, "Inventory", id), {
