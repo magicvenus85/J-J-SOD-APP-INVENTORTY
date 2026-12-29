@@ -3,8 +3,9 @@ import { collection, doc, getDoc, getDocs, setDoc, writeBatch } from "firebase/f
 import { db } from "./firebase/config";
 import "./App.css";
 import InventoryCard from "./components/InventoryCard";
+import AreaConverter from "./components/AreaConverter";
 
-const TIME_ZONE = "America/Chicago"; // Hora de Dallas/TX (cambia a "America/El_Salvador" si prefieres)
+const TIME_ZONE = "America/Chicago";
 
 function getFechaLocal(date: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -16,13 +17,12 @@ function getFechaLocal(date: Date = new Date()): string {
 }
 
 function App() {
-  const [view, setView] = useState<"today" | "tomorrow">("today");
+  const [view, setView] = useState<"today" | "tomorrow" | "conversions">("today");
   const [now, setNow] = useState<Date>(new Date());
   const collectionName = view === "today" ? "Inventory" : "InventoryTomorrow";
 
   const todayStr = getFechaLocal(now);
 
-  // Reloj en vivo: se actualiza cada segundo
   useEffect(() => {
     const timer = setInterval(() => {
       setNow(new Date());
@@ -31,7 +31,6 @@ function App() {
     return () => clearInterval(timer);
   }, []);
 
-  // Revisa al abrir la app y cada vez que cambia la fecha en el reloj (medianoche)
   useEffect(() => {
     async function checkDailyRollover() {
       const settingsRef = doc(db, "Settings", "rollover");
@@ -60,7 +59,6 @@ function App() {
     checkDailyRollover().catch((err) => console.error("Error en cambio diario:", err));
   }, [todayStr]);
 
-  // Formato legible para la fecha y la hora
   const formattedDate = new Intl.DateTimeFormat("es-ES", {
     timeZone: TIME_ZONE,
     weekday: "long",
@@ -77,10 +75,17 @@ function App() {
     hour12: true,
   }).format(now);
 
+  const pageTitle =
+    view === "today"
+      ? "J&JSod Inventory"
+      : view === "tomorrow"
+      ? "Inventario de Mañana"
+      : "Conversiones";
+
   return (
     <div className="app">
       <div className="header-bar">
-        <h1>{view === "today" ? "J&JSod Inventory" : "Inventario de Mañana"}</h1>
+        <h1>{pageTitle}</h1>
 
         <div className="clock-box">
           <div className="clock-time">{formattedTime}</div>
@@ -101,17 +106,28 @@ function App() {
         >
           Inventario de mañana
         </button>
+        <button
+          className={view === "conversions" ? "tab-btn active" : "tab-btn"}
+          onClick={() => setView("conversions")}
+        >
+          Conversiones
+        </button>
       </div>
 
-      <div className="inventory-grid">
-        <InventoryCard id="Palmetto" name="St. Augustine Palmetto/Religh" collectionName={collectionName} />
-        <InventoryCard id="tifway419" name="Bermuda Tifway 419" collectionName={collectionName} />
-        <InventoryCard id="celebration" name="Bermuda Celebration" collectionName={collectionName} />
-        <InventoryCard id="zeon" name="Zoysia Zeon / Emerald" collectionName={collectionName} />
-        <InventoryCard id="palisade" name="Zoysia Palisade" collectionName={collectionName} />
-        <InventoryCard id="provista" name="St. Augustine ProVista" collectionName={collectionName} />
-        <InventoryCard id="tiftuf" name="Bermuda TifTuf" collectionName={collectionName} />
-      </div>
+      {view === "conversions" ? (
+        <AreaConverter />
+      ) : (
+        <div className="inventory-grid">
+          <InventoryCard id="Palmetto" name="St. Augustine Palmetto" collectionName={collectionName} />
+          <InventoryCard id="Raleigh" name="St. Augustine Raleigh" collectionName={collectionName} />
+          <InventoryCard id="tifway419" name="Bermuda Tifway 419" collectionName={collectionName} />
+          <InventoryCard id="celebration" name="Bermuda Celebration" collectionName={collectionName} />
+          <InventoryCard id="zeon" name="Zoysia Zeon / Emerald" collectionName={collectionName} />
+          <InventoryCard id="palisade" name="Zoysia Palisade" collectionName={collectionName} />
+          <InventoryCard id="provista" name="St. Augustine ProVista" collectionName={collectionName} />
+          <InventoryCard id="tiftuf" name="Bermuda TifTuf" collectionName={collectionName} />
+        </div>
+      )}
     </div>
   );
 }
