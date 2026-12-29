@@ -118,8 +118,7 @@ function App() {
         <AreaConverter />
       ) : (
         <div className="inventory-grid">
-          <InventoryCard id="Palmetto" name="St. Augustine Palmetto" collectionName={collectionName} />
-          <InventoryCard id="Raleigh" name="St. Augustine Raleigh" collectionName={collectionName} />
+          <InventoryCard id="Palmetto" name="St. Augustine Palmetto/Raleigh" collectionName={collectionName} />
           <InventoryCard id="tifway419" name="Bermuda Tifway 419" collectionName={collectionName} />
           <InventoryCard id="celebration" name="Bermuda Celebration" collectionName={collectionName} />
           <InventoryCard id="zeon" name="Zoysia Zeon / Emerald" collectionName={collectionName} />
