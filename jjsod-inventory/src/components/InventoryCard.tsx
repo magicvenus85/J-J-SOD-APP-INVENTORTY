@@ -1,25 +1,30 @@
 import { useEffect, useState } from "react";
-import { doc, onSnapshot, updateDoc } from "firebase/firestore";
+import { doc, onSnapshot, setDoc } from "firebase/firestore";
 import { db } from "../firebase/config";
 import EditInventoryModal from "./EditInventoryModal";
 
 type Props = {
   id: string;
   name: string;
+  collectionName: string; // <-- Nuevo
 };
 
-export default function InventoryCard({ id, name }: Props) {
+export default function InventoryCard({ id, name, collectionName }: Props) {
   const [pallets, setPallets] = useState(0);
   const [yards, setYards] = useState(0);
   const [capacity, setCapacity] = useState(50);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    // Usamos "Inventory" con mayúscula como requiere tu base de datos
-    const ref = doc(db, "Inventory", id);
+    const ref = doc(db, collectionName, id);
 
     const unsubscribe = onSnapshot(ref, (snapshot) => {
-      if (!snapshot.exists()) return;
+      if (!snapshot.exists()) {
+        setPallets(0);
+        setYards(0);
+        setCapacity(50);
+        return;
+      }
 
       const data = snapshot.data();
 
@@ -29,7 +34,7 @@ export default function InventoryCard({ id, name }: Props) {
     });
 
     return () => unsubscribe();
-  }, [id]);
+  }, [id, collectionName]);
 
   async function updateInventory(amount: number, action: "add" | "subtract") {
     let total = pallets * capacity + yards;
@@ -43,15 +48,18 @@ export default function InventoryCard({ id, name }: Props) {
     if (total < 0) total = 0;
 
     const newPallets = Math.floor(total / capacity);
-    
-    // Protegemos el residuo de cualquier imprecisión matemática de JavaScript
     const newYards = Number((total % capacity).toFixed(2));
 
     try {
-      await updateDoc(doc(db, "Inventory", id), {
-        pallets: newPallets,
-        yards: newYards,
-      });
+      await setDoc(
+        doc(db, collectionName, id),
+        {
+          pallets: newPallets,
+          yards: newYards,
+          capacity: capacity,
+        },
+        { merge: true }
+      );
     } catch (error) {
       console.error("Error actualizando el inventario:", error);
     }
@@ -64,9 +72,7 @@ export default function InventoryCard({ id, name }: Props) {
       <div className="card">
         <div>
           <h2>{name}</h2>
-          <div className="inventory-number">
-            {formattedInventory}
-          </div>
+          <div className="inventory-number">{formattedInventory}</div>
         </div>
 
         <button className="modify-btn" onClick={() => setOpen(true)}>
