@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
+import { db } from "./firebase/config";
 import "./App.css";
 import InventoryCard from "./components/InventoryCard";
 import AreaConverter from "./components/AreaConverter";
@@ -7,11 +9,12 @@ import ChangePasswordModal from "./components/ChangePasswordModal";
 import AdminPanel from "./components/AdminPanel";
 import CalendarView from "./components/CalendarView";
 
-const TIME_ZONE = "America/Chicago";
+
+const TIME_ZONE = "America/Chicago"; // Hora de Dallas, TX
 const CUTOFF_HOUR = 16; // 4:00 PM
 
-// Devuelve la fecha "YYYY-MM-DD" en America/Chicago.
-// Si ya pasaron las 4:00 PM, devuelve automáticamente el día siguiente.
+// Devuelve la fecha "YYYY-MM-DD" en Dallas, TX.
+// Si ya son las 4:00 PM o más en Dallas, devuelve automáticamente el día siguiente.
 function getEffectiveDateStr(date: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: TIME_ZONE,
@@ -62,16 +65,103 @@ function App() {
   >("inventory");
   const [passModalOpen, setPassModalOpen] = useState(false);
 
-  // Reloj en vivo
+  // Reloj en vivo (hora Dallas, TX)
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
 
-  // Si la app está abierta y dan las 4:00 PM, avanza automáticamente la fecha activa
+  // Cuando dan las 4:00 PM en Dallas, avanza automáticamente la fecha seleccionada
   useEffect(() => {
     setSelectedDate(effectiveToday);
   }, [effectiveToday]);
+
+  // Suma automáticamente el sobrante de hoy para mañana cuando cambia el día activo (4:00 PM Dallas)
+  useEffect(() => {
+    if (!user) return;
+
+    async function carryOverFromPreviousDay() {
+      const settingsRef = doc(db, "Settings", "rollover");
+      const settingsSnap = await getDoc(settingsRef);
+
+      // Si hoy ya se hizo el traspaso, no vuelve a sumar nada
+      if (
+        settingsSnap.exists() &&
+        settingsSnap.data().lastDate === effectiveToday
+      ) {
+        return;
+      }
+
+      const prevDate = addDays(effectiveToday, -1);
+      const prevSnap = await getDoc(doc(db, "InventoryByDate", prevDate));
+
+      if (prevSnap.exists()) {
+        const prevData = prevSnap.data();
+        const todayRef = doc(db, "InventoryByDate", effectiveToday);
+        const todaySnap = await getDoc(todayRef);
+        const todayData = todaySnap.exists() ? todaySnap.data() : {};
+
+        const merged: Record<string, any> = {};
+        const nowTime = new Intl.DateTimeFormat("es-ES", {
+          timeZone: TIME_ZONE,
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        }).format(new Date());
+
+        Object.keys(prevData).forEach((grassId) => {
+          const prevItem = prevData[grassId];
+          if (!prevItem) return;
+
+          const cap = prevItem.capacity ?? 50;
+          const prevTotal =
+            typeof prevItem.totalYards === "number"
+              ? prevItem.totalYards
+              : (prevItem.pallets ?? 0) * cap + (prevItem.yards ?? 0);
+
+          if (prevTotal === 0) return;
+
+          const todayItem = todayData[grassId];
+          const todayTotal = todayItem
+            ? typeof todayItem.totalYards === "number"
+              ? todayItem.totalYards
+              : (todayItem.pallets ?? 0) * cap + (todayItem.yards ?? 0)
+            : 0;
+
+          const newTotal = Number((todayTotal + prevTotal).toFixed(2));
+          const isNegative = newTotal < 0;
+          const absTotal = Math.abs(newTotal);
+          const newPallets = (isNegative ? -1 : 1) * Math.floor(absTotal / cap);
+          const newYards =
+            (isNegative ? -1 : 1) * Number((absTotal % cap).toFixed(2));
+
+          merged[grassId] = {
+            pallets: newPallets,
+            yards: newYards,
+            totalYards: newTotal,
+            capacity: cap,
+            lastBy: `Auto (${prevDate})`,
+            lastAt: nowTime,
+          };
+        });
+
+        if (Object.keys(merged).length > 0) {
+          await setDoc(todayRef, merged, { merge: true });
+        }
+      }
+
+      // Guarda el día como ya procesado para evitar duplicados
+      await setDoc(
+        settingsRef,
+        { lastDate: effectiveToday, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    }
+
+    carryOverFromPreviousDay().catch((err) =>
+      console.error("Error pasando sobrante del día anterior:", err)
+    );
+  }, [effectiveToday, user]);
 
   if (!user) {
     return <LoginScreen onLogin={(u) => setUser(u)} />;
@@ -114,30 +204,12 @@ function App() {
           <div className="clock-time">{formattedTime}</div>
           <div className="clock-date">{formattedDate}</div>
           <div className="cutoff-note">
-            Corte diario: 4:00 PM (activo: {effectiveToday})
+            Corte Dallas, TX: 4:00 PM (activo: {effectiveToday})
           </div>
         </div>
       </div>
 
       <div className="tabs">
-        <button
-          className={view === "inventory" ? "tab-btn active" : "tab-btn"}
-          onClick={() => setView("inventory")}
-        >
-          Inventario por fecha
-        </button>
-        <button
-          className={view === "calendar" ? "tab-btn active" : "tab-btn"}
-          onClick={() => setView("calendar")}
-        >
-          Calendario
-        </button>
-        <button
-          className={view === "conversions" ? "tab-btn active" : "tab-btn"}
-          onClick={() => setView("conversions")}
-        >
-          Conversiones
-        </button>
         {user.role === "admin" && (
           <button
             className={view === "admin" ? "tab-btn active" : "tab-btn"}
@@ -146,8 +218,26 @@ function App() {
             Admin / Logs
           </button>
         )}
+        <button
+          className={view === "calendar" ? "tab-btn active" : "tab-btn"}
+          onClick={() => setView("calendar")}
+        >
+          Calendario
+        </button>
         <button className="tab-btn" onClick={() => setPassModalOpen(true)}>
           Cambiar clave
+        </button>
+        <button
+          className={view === "conversions" ? "tab-btn active" : "tab-btn"}
+          onClick={() => setView("conversions")}
+        >
+          Conversiones
+        </button>
+        <button
+          className={view === "inventory" ? "tab-btn active" : "tab-btn"}
+          onClick={() => setView("inventory")}
+        >
+          Inventario por fecha
         </button>
         <button className="tab-btn logout-btn" onClick={handleLogout}>
           Salir
@@ -168,8 +258,8 @@ function App() {
       {view === "conversions" && <AreaConverter />}
 
       {view === "admin" && user.role === "admin" && (
-  <AdminPanel currentUser={user.username} />
-)}
+        <AdminPanel currentUser={user.username} />
+      )}
 
       {view === "inventory" && (
         <>
@@ -197,14 +287,14 @@ function App() {
 
           <div className="inventory-grid">
             <InventoryCard
-              id="Palmetto"
-              name="St. Augustine Palmetto"
+              id="celebration"
+              name="Bermuda Celebration"
               selectedDate={selectedDate}
               currentUser={user.username}
             />
             <InventoryCard
-              id="Raleigh"
-              name="St. Augustine Raleigh"
+              id="tiftuf"
+              name="Bermuda TifTuf"
               selectedDate={selectedDate}
               currentUser={user.username}
             />
@@ -215,20 +305,8 @@ function App() {
               currentUser={user.username}
             />
             <InventoryCard
-              id="celebration"
-              name="Bermuda Celebration"
-              selectedDate={selectedDate}
-              currentUser={user.username}
-            />
-            <InventoryCard
-              id="zeon"
-              name="Zoysia Zeon / Emerald"
-              selectedDate={selectedDate}
-              currentUser={user.username}
-            />
-            <InventoryCard
-              id="palisade"
-              name="Zoysia Palisade"
+              id="Palmetto"
+              name="St. Augustine Palmetto"
               selectedDate={selectedDate}
               currentUser={user.username}
             />
@@ -239,8 +317,20 @@ function App() {
               currentUser={user.username}
             />
             <InventoryCard
-              id="tiftuf"
-              name="Bermuda TifTuf"
+              id="Raleigh"
+              name="St. Augustine Raleigh"
+              selectedDate={selectedDate}
+              currentUser={user.username}
+            />
+            <InventoryCard
+              id="palisade"
+              name="Zoysia Palisade"
+              selectedDate={selectedDate}
+              currentUser={user.username}
+            />
+            <InventoryCard
+              id="zeon"
+              name="Zoysia Zeon / Emerald"
               selectedDate={selectedDate}
               currentUser={user.username}
             />
