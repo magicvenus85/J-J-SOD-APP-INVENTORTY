@@ -277,12 +277,7 @@ function App() {
             >
               Día activo ({effectiveToday})
             </button>
-            <button
-              className="mini-btn secondary"
-              onClick={() => setSelectedDate(addDays(effectiveToday, 1))}
-            >
-              Siguiente día
-            </button>
+            
           </div>
 
           <div className="inventory-grid">
@@ -306,19 +301,13 @@ function App() {
             />
             <InventoryCard
               id="Palmetto"
-              name="St. Augustine Palmetto"
+              name="St. Augustine Palmetto/ Raleigh"
               selectedDate={selectedDate}
               currentUser={user.username}
             />
             <InventoryCard
               id="provista"
               name="St. Augustine ProVista"
-              selectedDate={selectedDate}
-              currentUser={user.username}
-            />
-            <InventoryCard
-              id="Raleigh"
-              name="St. Augustine Raleigh"
               selectedDate={selectedDate}
               currentUser={user.username}
             />
